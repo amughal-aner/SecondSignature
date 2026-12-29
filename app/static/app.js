@@ -5,7 +5,9 @@ const CHECKS = ["conventional", "lenient", "strict"];
 
 const ALG_NAMES = { "ecdsa-p384": "ECDSA P-384", "ml-dsa-65": "ML-DSA-65", "ml-dsa-87": "ML-DSA-87" };
 const algName = (id) => ALG_NAMES[id] || id;
-const kindOf = (id) => (id.startsWith("ecdsa") ? "conventional" : "post-quantum");
+const KINDS = {}; // filled from GET /api/policy
+const kindOf = (id) => KINDS[id] || (id.startsWith("ecdsa") ? "conventional" : "post-quantum");
+let policyState = null; // the last GET /api/policy answer
 
 const CASES = {
   genuine: { title: "Genuine payment", text: "The customer signed with both keys and sent it through the encrypted channel." },
@@ -173,10 +175,112 @@ async function refreshRecords() {
     ...(rejectionRows.length ? rejectionRows : [el("tr", {}, el("td", { class: "empty", colspan: "4" }, "No rejections yet."))]));
 }
 
+// ---------------------------------------------------------------- sizes and timings (measured by the server)
+
+const bytes = (n) => Number(n).toLocaleString("en-IN") + " bytes";
+const ms = (n) => (n < 10 ? n.toFixed(2) : n.toFixed(1)) + " ms";
+
+function renderMeasured(result) {
+  const sizes = result.sizes || { signatures: {} };
+  const t = result.timings_ms || {};
+  const sign = t.sign || {};
+  const verify = t.verify || {};
+  const attack = result.case !== "genuine";
+  const rank = (alg) => (kindOf(alg) === "conventional" ? 0 : 1);
+  const algs = Object.keys(sizes.signatures).sort((a, b) => rank(a) - rank(b));
+
+  const rows = algs.map((alg) => el("tr", {},
+    el("td", {}, `${algName(alg)} signature (${kindOf(alg)})`),
+    el("td", { class: "num" }, bytes(sizes.signatures[alg])),
+    el("td", { class: "num" }, alg in sign ? `${ms(sign[alg])} to sign` : (attack ? "made or copied by the attacker" : "—")),
+    el("td", { class: "num" }, alg in verify ? `${ms(verify[alg])} to verify` : "not verified: stopped earlier"),
+  ));
+  rows.push(el("tr", {},
+    el("td", {}, "Encrypted envelope (the whole payment)"),
+    el("td", { class: "num" }, bytes(sizes.envelope)),
+    el("td", { class: "num" }, "encrypt" in t ? `${ms(t.encrypt)} to encrypt` : (attack ? "made by the attacker" : "—")),
+    el("td", { class: "num" }, "decrypt" in t ? `${ms(t.decrypt)} to decrypt` : "—"),
+  ));
+  document.getElementById("measured-rows").replaceChildren(...rows);
+
+  const conv = algs.find((a) => kindOf(a) === "conventional");
+  const pq = algs.find((a) => kindOf(a) === "post-quantum");
+  const summary = document.getElementById("measured-summary");
+  if (conv && pq) {
+    const times = Math.round(sizes.signatures[pq] / sizes.signatures[conv]);
+    summary.textContent = `The ${algName(pq)} signature is about ${times} times the size of the ${algName(conv)} signature.`;
+  } else {
+    summary.textContent = pq || conv ? `Only the ${algName(pq || conv)} signature was sent.` : "";
+  }
+}
+
+function clearMeasured() {
+  document.getElementById("measured-rows").replaceChildren(
+    el("tr", {}, el("td", { class: "empty", colspan: "4" }, "Send a payment to measure it.")));
+  document.getElementById("measured-summary").textContent = "";
+}
+
+// ---------------------------------------------------------------- the bank's policy (algorithm swap)
+
+function policyNote(text, kind = "") {
+  const note = document.getElementById("policy-note");
+  note.textContent = text;
+  note.className = "policy-note " + kind;
+}
+
+function renderPolicy(view) {
+  policyState = view;
+  for (const alg of view.algorithms) KINDS[alg.id] = alg.kind;
+  const groups = ["conventional", "post-quantum"].map((kind) => view.algorithms.filter((a) => a.kind === kind));
+  const chosen = groups.map((group) => (view.valid ? group.find((a) => view.required.includes(a.id)) : group[0]));
+
+  const children = [];
+  groups.forEach((group, i) => {
+    if (i > 0) children.push(el("span", { class: "plus", "aria-hidden": "true" }, "+"));
+    for (const alg of group) {
+      const pressed = view.valid && chosen[i] && chosen[i].id === alg.id;
+      const button = el("button", { class: "choice", type: "button", "aria-pressed": String(pressed) },
+        algName(alg.id), el("span", { class: "kind" }, alg.kind));
+      if (group.length === 1 && pressed) button.disabled = true; // nothing to swap to
+      button.addEventListener("click", () => {
+        const required = chosen.map((c, j) => (j === i ? alg.id : c && c.id));
+        run(() => swapPolicy(required));
+      });
+      children.push(button);
+    }
+  });
+  document.getElementById("policy-choices").replaceChildren(...children);
+
+  document.getElementById("signs-with").textContent = view.valid
+    ? view.required.map(algName).join(" and ")
+    : "every algorithm in the bank's policy";
+  if (!view.valid) {
+    policyNote("The policy file is invalid, so every payment is refused. Choose an algorithm to repair it.", "warn");
+  } else if (document.getElementById("policy-note").classList.contains("warn")) {
+    policyNote("");
+  }
+}
+
+async function refreshPolicy() {
+  renderPolicy(await api("GET", "/api/policy"));
+}
+
+async function swapPolicy(required) {
+  const before = policyState && policyState.valid ? policyState.required : null;
+  const view = await api("PUT", "/api/policy", { required });
+  renderPolicy(view);
+  const changed = before && before.join() !== view.required.join();
+  policyNote(changed
+    ? `Policy is now ${view.required.map(algName).join(" + ")}. The next payment uses it, with no restart. ` +
+      "Messages signed under the old policy are now rejected."
+    : `Policy is ${view.required.map(algName).join(" + ")}.`, "done");
+}
+
 function render(result) {
   renderCase(result);
   renderVerdicts(result);
   renderSteps(result);
+  renderMeasured(result);
 }
 
 function clearResults() {
@@ -191,6 +295,7 @@ function clearResults() {
     column.querySelector(".explain").textContent = "";
   }
   document.getElementById("steps").replaceChildren(el("li", { class: "empty" }, "No payment checked yet."));
+  clearMeasured();
 }
 
 // ---------------------------------------------------------------- actions
@@ -205,6 +310,7 @@ async function run(action) {
   } finally {
     document.body.classList.remove("busy");
     refreshRecords().catch((error) => showError(error.message));
+    refreshPolicy().catch((error) => showError(error.message));
   }
 }
 
@@ -230,6 +336,8 @@ document.getElementById("reset").addEventListener("click", () => run(async () =>
   await api("POST", "/api/reset");
   clearResults();
   setAttacksEnabled(false);
+  policyNote("Demo reset: default policy restored.", "done");
 }));
 
 refreshRecords().catch((error) => showError(error.message));
+refreshPolicy().catch((error) => showError(error.message));

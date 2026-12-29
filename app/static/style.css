@@ -136,6 +136,29 @@ td.empty { color: var(--muted); }
 
 .error { color: var(--red); font-weight: 700; background: var(--red-bg); padding: 0.6rem 0.9rem; border-radius: 10px; }
 
+.policy { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; margin-top: 0.8rem;
+  padding-top: 0.8rem; border-top: 2px solid var(--line); }
+.policy-label { font-weight: 700; color: var(--navy); }
+.policy-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.policy-choices .plus { font-weight: 800; color: var(--muted); padding: 0 0.2rem; }
+.choice {
+  font: inherit; font-weight: 600; cursor: pointer; padding: 0.35rem 0.8rem; border-radius: 999px;
+  border: 2px solid var(--teal); background: var(--white); color: var(--teal);
+}
+.choice[aria-pressed="true"] { background: var(--teal); color: var(--white); }
+.choice:disabled { cursor: default; opacity: 1; }
+.choice:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+.choice .kind { font-weight: 400; font-size: 0.8rem; margin-left: 0.3rem; opacity: 0.85; }
+.policy-note { flex-basis: 100%; margin: 0; font-size: 0.9rem; color: var(--muted); }
+.policy-note.warn { color: var(--red); font-weight: 700; }
+.policy-note.done { color: var(--green); font-weight: 600; }
+
+.measured { margin-top: 1rem; }
+.measured h3 { margin: 0 0 0.4rem; font-size: 1.05rem; color: var(--navy); }
+.measured td.num { font-variant-numeric: tabular-nums; }
+.measured-summary { margin: 0.5rem 0 0; font-weight: 600; }
+.measured .hint { margin-top: 0.2rem; }
+
 @media (max-width: 1100px) {
   html { font-size: 17px; }
   .attacks, .steps { grid-template-columns: repeat(2, 1fr); }

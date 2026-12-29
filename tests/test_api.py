@@ -193,3 +193,96 @@ def test_reset_repairs_a_broken_policy_file(client, policy_file):
     policy_file.write_text("broken", encoding="utf-8")
     client.post("/api/reset")
     assert outcome(pay(client).json()) == TABLE["genuine"]
+
+
+# ---------------------------------------------------------------- step 5: algorithm swap
+
+ML_DSA_87 = {"required": ["ecdsa-p384", "ml-dsa-87"]}
+
+
+def test_get_policy_returns_the_policy_and_the_algorithms_to_choose_from(client):
+    body = client.get("/api/policy").json()
+    assert body["required"] == ["ecdsa-p384", "ml-dsa-65"] and body["valid"] is True
+    assert {(a["id"], a["kind"]) for a in body["algorithms"]} == {
+        ("ecdsa-p384", "conventional"), ("ml-dsa-65", "post-quantum"), ("ml-dsa-87", "post-quantum")}
+
+
+def test_swap_takes_effect_on_the_next_payment_without_a_restart(client, policy_file):
+    r = client.put("/api/policy", json=ML_DSA_87)
+    assert r.status_code == 200 and r.json()["required"] == ML_DSA_87["required"]
+    assert json.loads(policy_file.read_text(encoding="utf-8")) == ML_DSA_87
+    assert client.get("/api/policy").json()["required"] == ML_DSA_87["required"]
+
+    body = pay(client).json()  # same running app, no restart
+    assert outcome(body) == TABLE["genuine"]
+    assert "Verify ml-dsa-87" in [s["name"] for s in body["steps"]]
+    assert set(body["sizes"]["signatures"]) == {"ecdsa-p384", "ml-dsa-87"}
+
+    client.put("/api/policy", json={"required": ["ml-dsa-65", "ecdsa-p384"]})  # and back, either order
+    assert client.get("/api/policy").json()["required"] == ["ecdsa-p384", "ml-dsa-65"]
+    assert "Verify ml-dsa-65" in [s["name"] for s in pay(client).json()["steps"]]
+
+
+def test_after_a_swap_a_message_signed_under_the_old_policy_is_rejected(client):
+    pay(client)
+    client.put("/api/policy", json=ML_DSA_87)
+    body = client.post("/api/attack/replay").json()
+    assert body["verdicts"]["strict"] == {"accepted": False, "reason": "MISSING_SIGNATURE:ml-dsa-87"}
+    assert len(client.get("/api/ledger").json()) == 1
+
+
+@pytest.mark.parametrize("bad", [
+    {"required": ["ecdsa-p384"]}, {"required": ["ml-dsa-65", "ml-dsa-87"]}, {"required": ["ecdsa-p384", "ecdsa-p384"]},
+    {"required": ["ecdsa-p384", "rsa-2048"]}, {"required": ["ecdsa-p384", "ml-dsa-65", "ml-dsa-87"]},
+    {"required": "ecdsa-p384"}, {"required": []}, {}, [], "ml-dsa-87", None,
+])
+def test_invalid_policy_is_400_and_is_not_written(client, policy_file, bad):
+    before = policy_file.read_bytes()
+    r = client.put("/api/policy", json=bad)
+    assert r.status_code == 400 and "detail" in r.json()
+    assert policy_file.read_bytes() == before
+    assert outcome(pay(client).json()) == TABLE["genuine"]
+
+
+def test_get_policy_reports_a_broken_file_instead_of_failing(client, policy_file):
+    policy_file.write_text("not json", encoding="utf-8")
+    r = client.get("/api/policy")
+    assert r.status_code == 200
+    assert r.json()["valid"] is False and r.json()["required"] is None and r.json()["error"]
+
+
+def test_put_policy_repairs_a_broken_file(client, policy_file):
+    policy_file.write_text("not json", encoding="utf-8")
+    assert client.put("/api/policy", json=ML_DSA_87).status_code == 200
+    assert client.get("/api/policy").json()["valid"] is True
+
+
+# ---------------------------------------------------------------- step 5: sizes and timings
+
+def test_pay_reports_measured_timings_for_every_stage(client):
+    timings = pay(client).json()["timings_ms"]
+    assert set(timings) == {"sign", "encrypt", "decrypt", "verify"}
+    assert set(timings["sign"]) == set(timings["verify"]) == {"ecdsa-p384", "ml-dsa-65"}
+    values = [*timings["sign"].values(), timings["encrypt"], timings["decrypt"], *timings["verify"].values()]
+    assert all(isinstance(ms, (int, float)) and ms >= 0 for ms in values)
+
+
+def test_attack_timings_are_the_banks_side_only(client):
+    pay(client)
+    timings = client.post("/api/attack/forge").json()["timings_ms"]
+    assert set(timings) == {"decrypt", "verify"}
+    assert client.post("/api/attack/strip").json()["timings_ms"]["verify"] == {}
+
+
+def test_sizes_follow_the_policy(client):
+    client.put("/api/policy", json=ML_DSA_87)
+    sizes = pay(client).json()["sizes"]
+    assert sizes["signatures"]["ml-dsa-87"] == 4627
+    assert sizes["envelope"] > 4627
+
+
+def test_page_has_the_policy_switch_and_the_measurements_panel(client):
+    html = client.get("/").text
+    assert 'id="policy"' in html and 'id="measured"' in html
+    assert html.index('id="policy"') < html.index('data-attack')  # in the payment panel, above the attacks
+    assert html.index('id="steps"') < html.index('id="measured"') < html.index('id="ledger"')

@@ -11,6 +11,7 @@ same transaction as the ledger row.
 """
 
 import logging
+import time
 from dataclasses import dataclass, field
 
 from app import channel, store
@@ -46,6 +47,13 @@ class Result:
     verdicts: dict[str, Verdict]  # "conventional", "lenient", "strict"
     steps: list[Step] = field(default_factory=list)  # the strict check's steps, up to the first failure
     txn: dict | None = None
+    # Measured now, in milliseconds: "decrypt", and "verify" per algorithm for the strict
+    # check's verifications that actually ran. For display only; never used in a decision.
+    timings_ms: dict = field(default_factory=dict)
+
+
+def _ms_since(start: float) -> float:
+    return round((time.perf_counter() - start) * 1000, 3)
 
 
 class _Reject(Exception):
@@ -60,41 +68,46 @@ class _Reject(Exception):
 def submit(envelope: bytes, bank_keys=None) -> Result:
     """Run all three checks on one envelope. Never raises; any error is a rejection."""
     steps: list[Step] = []
+    timings: dict = {}
     try:
-        message, policy = _open(envelope, bank_keys, steps)
+        message, policy = _open(envelope, bank_keys, steps, timings)
     except _Reject as r:
-        return _shared_failure(r.reason, steps, r.message)
+        return _shared_failure(r.reason, steps, r.message, timings)
     except Exception:
         log.exception("gateway error before signature checks")
-        return _shared_failure(INTERNAL_ERROR, steps, None)
+        return _shared_failure(INTERNAL_ERROR, steps, None, timings)
 
     return Result(
         verdicts={
             "conventional": _safely(conventional_check, message, policy),
             "lenient": _safely(lenient_check, message, policy),
-            "strict": _strict(message, policy, steps),
+            "strict": _strict(message, policy, steps, timings),
         },
         steps=steps,
         txn=message.txn,
+        timings_ms=timings,
     )
 
 
-def _shared_failure(reason: str, steps: list[Step], message: SignedMessage | None) -> Result:
+def _shared_failure(reason: str, steps: list[Step], message: SignedMessage | None, timings: dict) -> Result:
     """Before signatures are checked, all three checks report the same reason (section 13)."""
     txn = message.txn if message else None
     _log_rejection(txn, reason)
     verdict = Verdict(False, reason)
-    return Result({"conventional": verdict, "lenient": verdict, "strict": verdict}, steps, txn)
+    return Result({"conventional": verdict, "lenient": verdict, "strict": verdict}, steps, txn, timings)
 
 
-def _open(envelope: bytes, bank_keys, steps: list[Step]) -> tuple[SignedMessage, list[str]]:
+def _open(envelope: bytes, bank_keys, steps: list[Step], timings: dict) -> tuple[SignedMessage, list[str]]:
     """Steps 4 and 5: decrypt, parse, load the policy. Stops at the first failure."""
     keys = bank_keys if bank_keys is not None else channel.load_bank_private_keys()
+    start = time.perf_counter()
     try:
         raw = channel.open_envelope(envelope, keys)
     except channel.ChannelError:
+        timings["decrypt"] = _ms_since(start)
         steps.append(Step("Decrypt", False))
         raise _Reject(DECRYPT_FAILED)
+    timings["decrypt"] = _ms_since(start)
     steps.append(Step("Decrypt", True))
 
     try:
@@ -115,9 +128,10 @@ def _open(envelope: bytes, bank_keys, steps: list[Step]) -> tuple[SignedMessage,
 
 # ---------------------------------------------------------------- strict check (ours)
 
-def _strict(message: SignedMessage, policy: list[str], steps: list[Step]) -> Verdict:
+def _strict(message: SignedMessage, policy: list[str], steps: list[Step], timings: dict) -> Verdict:
+    timings["verify"] = {}
     try:
-        verdict = _strict_signatures_and_record(message, policy, steps)
+        verdict = _strict_signatures_and_record(message, policy, steps, timings["verify"])
     except Exception:
         log.exception("strict check error")
         verdict = Verdict(False, INTERNAL_ERROR)
@@ -126,7 +140,8 @@ def _strict(message: SignedMessage, policy: list[str], steps: list[Step]) -> Ver
     return verdict
 
 
-def _strict_signatures_and_record(message: SignedMessage, policy: list[str], steps: list[Step]) -> Verdict:
+def _strict_signatures_and_record(message: SignedMessage, policy: list[str], steps: list[Step],
+                                  verify_ms: dict) -> Verdict:
     # Step 5: every signature the bank's policy requires is present. The message's
     # own algs list never lowers the requirement; extra signatures are ignored.
     for alg in policy:
@@ -146,7 +161,9 @@ def _strict_signatures_and_record(message: SignedMessage, policy: list[str], ste
 
     data = signed_bytes(message.algs, message.txn)
     for alg in policy:
+        start = time.perf_counter()
         ok = REGISTRY[alg].verify(keys[alg], data, message.sigs[alg])
+        verify_ms[alg] = _ms_since(start)
         steps.append(Step(f"Verify {alg}", ok))
         if not ok:
             return Verdict(False, f"BAD_SIGNATURE:{alg}")

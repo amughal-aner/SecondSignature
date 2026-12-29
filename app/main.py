@@ -10,14 +10,15 @@ import threading
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictStr, field_validator
 
 from app import attacker, customer, gateway, seed, store
-from app.algorithms import DEFAULT_POLICY, PolicyError, write_policy
+from app.algorithms import DEFAULT_POLICY, REGISTRY, PolicyError, load_policy, write_policy
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -68,15 +69,28 @@ class PayRequest(BaseModel):
         return f"{amount:.2f}"
 
 
-def _response(case: str, message: dict, envelope: bytes, result: gateway.Result) -> dict:
+def _response(case: str, message: dict, envelope: bytes, result: gateway.Result,
+              customer_timings: dict | None = None) -> dict:
     return {
         "case": case,
         "txn": message["txn"],
         "verdicts": {name: {"accepted": v.accepted, "reason": v.reason} for name, v in result.verdicts.items()},
         "steps": [{"name": s.name, "ok": s.ok} for s in result.steps],
         "sizes": {"signatures": {alg: len(sig) for alg, sig in message["sigs"].items()}, "envelope": len(envelope)},
-        "timings_ms": {},  # step 5
+        # Measured now by the customer app (sign, encrypt) and the gateway (decrypt, verify).
+        "timings_ms": {**(customer_timings or {}), **result.timings_ms},
     }
+
+
+def _policy_view() -> dict:
+    """The current policy, or why it is invalid, plus the algorithms the page can offer."""
+    view = {"required": None, "valid": False, "error": None,
+            "algorithms": [{"id": alg.id, "kind": alg.kind} for alg in REGISTRY.values()]}
+    try:
+        view.update(required=load_policy(), valid=True)
+    except PolicyError as e:
+        view["error"] = str(e) or "the policy file is missing or invalid"
+    return view
 
 
 @app.get("/", include_in_schema=False)
@@ -87,15 +101,16 @@ def index() -> FileResponse:
 @app.post("/api/pay")
 def pay(request: PayRequest) -> dict:
     """Create, sign, encrypt and submit a genuine payment from ACC-111. Remembered for the attacks."""
+    timings: dict = {}
     try:
-        message, envelope = customer.pay(request.to, request.amount)
+        message, envelope = customer.pay(request.to, request.amount, timings=timings)
     except PolicyError:
         raise HTTPException(409, "POLICY_INVALID: the bank's policy file is missing or invalid, "
                                  "so the customer app cannot sign.")
     result = gateway.submit(envelope)
     with _lock:
         _last.update(message=message, envelope=envelope)
-    return _response("genuine", message, envelope, result)
+    return _response("genuine", message, envelope, result, timings)
 
 
 @app.post("/api/attack/{kind}")
@@ -112,6 +127,22 @@ def attack(kind: str) -> dict:
     else:
         message, envelope = getattr(attacker, kind)(genuine)
     return _response(kind, message, envelope, gateway.submit(envelope))
+
+
+@app.get("/api/policy")
+def get_policy() -> dict:
+    return _policy_view()
+
+
+@app.put("/api/policy")
+def put_policy(policy: Any = Body(None)) -> dict:
+    """Swap the algorithms. Takes effect on the next payment, without a restart.
+    An invalid policy is a 400 and is not written."""
+    try:
+        write_policy(policy)
+    except PolicyError as e:
+        raise HTTPException(400, f"POLICY_INVALID: {e}" if str(e) else "POLICY_INVALID")
+    return _policy_view()
 
 
 @app.get("/api/ledger")

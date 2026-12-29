@@ -205,3 +205,30 @@ def test_result_carries_the_transaction_for_display(genuine):
     message, envelope = genuine
     assert gateway.submit(envelope).txn == message["txn"]
     assert gateway.submit(b"garbage").txn is None
+
+
+# ---------------------------------------------------------------- step 5: timings measured at run time
+
+def _numbers(values) -> bool:
+    return all(isinstance(ms, float) and ms >= 0 for ms in values)
+
+
+def test_timings_cover_decrypt_and_every_strict_verification(genuine):
+    message, envelope = genuine
+    result = gateway.submit(envelope)
+    assert set(result.timings_ms) == {"decrypt", "verify"}
+    assert set(result.timings_ms["verify"]) == {"ecdsa-p384", "ml-dsa-65"}
+    assert _numbers([result.timings_ms["decrypt"], *result.timings_ms["verify"].values()])
+
+
+def test_timings_only_list_verifications_that_ran(genuine):
+    message, envelope = genuine
+    _, strip_envelope = attacker.strip(message)
+    assert gateway.submit(strip_envelope).timings_ms["verify"] == {}  # stopped at "Signatures present"
+    _, alter_envelope = attacker.alter(message)
+    assert set(gateway.submit(alter_envelope).timings_ms["verify"]) == {"ecdsa-p384"}  # stopped at the first
+
+
+def test_timings_after_a_failed_decrypt(seeded):
+    result = gateway.submit(b"not an envelope")
+    assert set(result.timings_ms) == {"decrypt"} and _numbers([result.timings_ms["decrypt"]])

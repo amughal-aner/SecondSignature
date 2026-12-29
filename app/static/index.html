@@ -24,7 +24,12 @@
         <label>Amount (₹) <input id="amount" name="amount" value="50000.00" inputmode="decimal" autocomplete="off" required></label>
         <button class="button primary" type="submit">Sign twice and send</button>
       </form>
-      <p class="hint">The customer app signs with ECDSA P-384 and ML-DSA, then encrypts the payment to the bank.</p>
+      <p class="hint">The customer app signs with <span id="signs-with">every algorithm in the bank's policy</span>, then encrypts the payment to the bank.</p>
+      <div id="policy" class="policy">
+        <span class="policy-label">Bank policy</span>
+        <div id="policy-choices" class="policy-choices" role="group" aria-label="Required signature algorithms"></div>
+        <p id="policy-note" class="policy-note" aria-live="polite"></p>
+      </div>
     </section>
 
     <section class="panel attack-panel" aria-labelledby="attack-title">
@@ -67,6 +72,15 @@
     <section class="panel" aria-labelledby="steps-title">
       <h2 id="steps-title"><span class="badge">4</span> Inside our gateway (strict check)</h2>
       <ol id="steps" class="steps"><li class="empty">No payment checked yet.</li></ol>
+      <div id="measured" class="measured">
+        <h3>Measured for this message</h3>
+        <table>
+          <thead><tr><th>Item</th><th>Size</th><th>Customer app</th><th>Bank gateway (strict check)</th></tr></thead>
+          <tbody id="measured-rows"><tr><td class="empty" colspan="4">Send a payment to measure it.</td></tr></tbody>
+        </table>
+        <p id="measured-summary" class="measured-summary"></p>
+        <p class="hint">Measured once, live, on this computer. Timings change from run to run.</p>
+      </div>
     </section>
 
     <section class="panel records" aria-labelledby="records-title">

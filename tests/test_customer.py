@@ -72,3 +72,18 @@ def test_two_payments_have_different_nonces_and_envelopes(seeded):
     (m1, e1), (m2, e2) = pay("ACC-222", "1.00"), pay("ACC-222", "1.00")
     assert m1["txn"]["nonce"] != m2["txn"]["nonce"]
     assert e1 != e2
+
+
+# ---------------------------------------------------------------- step 5: timings measured at run time
+
+def test_pay_can_report_how_long_signing_and_encrypting_took(seeded):
+    timings = {}
+    message, envelope = pay("ACC-222", "1.00", timings=timings)
+    assert set(timings) == {"sign", "encrypt"}
+    assert set(timings["sign"]) == set(message["algs"])
+    assert all(isinstance(ms, float) and ms >= 0 for ms in [*timings["sign"].values(), timings["encrypt"]])
+
+
+def test_pay_without_a_timings_dict_still_works(seeded):
+    message, envelope = pay("ACC-222", "1.00")
+    assert envelope and message["sigs"]
