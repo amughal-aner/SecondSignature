@@ -99,8 +99,9 @@ function renderCase(result) {
   const t = result.txn || {};
   const box = document.getElementById("case");
   box.replaceChildren(
-    el("strong", {}, info.title + ": "), info.text + " ",
-    el("span", { class: "txn" }, `${t.id || ""}  ·  ${t.from || ""} → ${t.to || ""}  ·  ${t.amount ? formatINR(t.amount) : ""}`),
+    el("span", { class: "case-tag" + (result.case === "genuine" ? "" : " attack-case") }, info.title),
+    el("span", { class: "case-meta" }, `${t.id || "—"}  ·  ${t.from || ""} → ${t.to || ""}  ·  ${t.amount ? formatINR(t.amount) : ""}`),
+    el("span", { class: "case-text" }, info.text),
   );
 }
 
@@ -119,7 +120,7 @@ function renderVerdicts(result) {
       column.querySelector(".sub").after(el("p", { class: "scope" }, "Signature check only"));
     }
     const verdict = column.querySelector(".verdict");
-    verdict.textContent = (good ? "✔ " : "✘ ") + word;
+    verdict.textContent = word;
     verdict.className = "verdict " + (good ? "good" : "bad");
     column.querySelector(".code").textContent = v.reason || "";
     column.querySelector(".explain").textContent = v.accepted ? explainAccept(check, attack, result.case) : explainReason(v.reason);
@@ -129,30 +130,40 @@ function renderVerdicts(result) {
 function stepLabel(name) {
   if (name.startsWith("Verify ")) {
     const alg = name.slice(7);
-    return { num: kindOf(alg) === "conventional" ? "6" : "7", text: `Verify the ${algName(alg)} signature` };
+    return { num: kindOf(alg) === "conventional" ? "6" : "7", text: `Verify ${algName(alg)}` };
   }
   return {
-    "Decrypt": { num: "4", text: "Decrypt the envelope" },
-    "Parse": { num: "4", text: "Read the payment" },
-    "Policy": { num: "5", text: "Load the bank's policy" },
-    "Signatures present": { num: "5", text: "Every required signature present" },
+    "Decrypt": { num: "4", text: "Decrypt envelope" },
+    "Parse": { num: "4", text: "Read payment" },
+    "Policy": { num: "5", text: "Load bank policy" },
+    "Signatures present": { num: "5", text: "All required signatures present" },
     "Keys registered": { num: "6–7", text: "Sender's keys registered" },
-    "Nonce unused": { num: "8", text: "One-time number unused" },
+    "Nonce unused": { num: "8", text: "Nonce unused (no replay)" },
   }[name] || { num: "", text: name };
 }
 
-function renderSteps(result) {
-  const list = document.getElementById("steps");
+// Each item carries its real outcome in data-outcome ("ok" or "fail"); the replay reveals it.
+function stepItems(result) {
   const items = result.steps.map((step) => {
     const label = stepLabel(step.name);
-    return el("li", { class: step.ok ? "ok" : "fail" },
-      el("span", { class: "num" }, label.num), label.text, el("span", { class: "mark" }, step.ok ? "✔" : "✘ stopped"));
+    return el("li", { class: "pending", "data-outcome": step.ok ? "ok" : "fail" },
+      el("span", { class: "num" }, label.num), el("span", { class: "label" }, label.text),
+      el("span", { class: "mark" }, step.ok ? "" : "Stopped here"));
   });
   const strict = result.verdicts.strict;
-  items.push(el("li", { class: strict.accepted ? "ok" : "fail" },
-    el("span", { class: "num" }, strict.accepted ? "✔" : "✘"),
-    strict.accepted ? "Accepted: written to the ledger" : "Rejected: reason logged"));
-  list.replaceChildren(...items);
+  items.push(el("li", { class: "final pending", "data-outcome": strict.accepted ? "ok" : "fail" },
+    el("span", { class: "num" }, "→"),
+    el("span", { class: "label" }, strict.accepted ? "Written to the ledger" : "Reason logged"),
+    el("span", { class: "mark" }, strict.accepted ? "Accepted" : "Rejected")));
+  return items;
+}
+
+const revealStep = (item) => { item.classList.remove("pending", "checking"); item.classList.add(item.dataset.outcome); };
+
+function renderSteps(result) {
+  const items = stepItems(result);
+  items.forEach(revealStep);
+  document.getElementById("steps").replaceChildren(...items);
 }
 
 async function refreshRecords() {
@@ -161,19 +172,103 @@ async function refreshRecords() {
   const ledgerRows = ledger.map((row) => {
     let txn = {};
     try { txn = JSON.parse(row.body).txn || {}; } catch { /* show what we can */ }
-    return el("tr", {}, el("td", {}, row.id), el("td", {}, row.txn_id), el("td", {}, `${txn.from} → ${txn.to}`),
-      el("td", {}, formatINR(txn.amount)), el("td", {}, timeOf(row.accepted_at)));
+    return el("tr", {}, el("td", {}, row.id), el("td", { class: "id" }, row.txn_id),
+      el("td", { class: "id" }, `${txn.from} → ${txn.to}`),
+      el("td", { class: "num" }, formatINR(txn.amount)), el("td", { class: "id" }, timeOf(row.accepted_at)));
   });
   document.getElementById("ledger").replaceChildren(
     ...(ledgerRows.length ? ledgerRows : [el("tr", {}, el("td", { class: "empty", colspan: "5" }, "No accepted payments yet."))]));
 
   const rejectionRows = rejections.map((row) =>
-    el("tr", {}, el("td", {}, row.id), el("td", {}, row.txn_id || "—"),
+    el("tr", {}, el("td", {}, row.id), el("td", { class: "id" }, row.txn_id || "—"),
       el("td", {}, el("span", { class: "reason-code" }, row.reason), el("br"), explainReason(row.reason)),
-      el("td", {}, timeOf(row.received_at))));
+      el("td", { class: "id" }, timeOf(row.received_at))));
   document.getElementById("rejections").replaceChildren(
     ...(rejectionRows.length ? rejectionRows : [el("tr", {}, el("td", { class: "empty", colspan: "4" }, "No rejections yet."))]));
+  document.getElementById("records-count").textContent =
+    `· ${ledger.length} accepted · ${rejections.length} rejected`;
 }
+
+// ---------------------------------------------------------------- live cryptography (real bytes from the server)
+
+const short = (hex, n = 16) => (hex ? hex.slice(0, n) : "");
+
+function renderEvidence(result) {
+  const ev = result.evidence;
+  if (!ev) return clearEvidence();
+  const attack = result.case !== "genuine";
+  document.getElementById("evidence-intro").replaceChildren(
+    "Real bytes from this ", el("strong", {}, attack ? "attacker's message" : "payment"),
+    `, produced and checked live by cryptography ${ev.library.cryptography} on ${ev.library.openssl}. ` +
+    "They change on every click.");
+  document.getElementById("ev-signed").textContent = ev.signed_text;
+  document.getElementById("ev-digest").textContent = ev.signed_sha256;
+
+  const sigRows = ev.signatures.map((s) => el("tr", {},
+    el("td", {}, algName(s.alg), el("span", { class: "fingerprint" }, s.kind)),
+    el("td", { class: "num" }, bytes(s.bytes)),
+    el("td", {}, el("span", { class: "hex", title: `first ${s.head.length / 2} and last ${s.tail.length / 2} bytes` },
+      `${s.head.slice(0, 16)}…${s.tail.slice(-8)}`)),
+    el("td", {}, s.public_key_sha256
+      ? el("span", {}, `${bytes(s.public_key_bytes)}`, el("span", { class: "fingerprint" }, `SHA-256 ${short(s.public_key_sha256, 24)}…`))
+      : "none registered"),
+    el("td", {}, el("span", { class: "chip " + (s.verifies ? "yes" : "no") }, s.verifies ? "Verifies" : "Does not verify")),
+  ));
+  const policy = policyState && policyState.valid ? policyState.required : [];
+  for (const alg of policy) {
+    if (!ev.signatures.some((s) => s.alg === alg)) {
+      sigRows.push(el("tr", {}, el("td", {}, algName(alg), el("span", { class: "fingerprint" }, kindOf(alg))),
+        el("td", { class: "num" }, "—"), el("td", {}, "missing: the attacker removed it"), el("td", {}, ""),
+        el("td", {}, el("span", { class: "chip no" }, "Missing"))));
+    }
+  }
+  document.getElementById("ev-sigs").replaceChildren(...sigRows);
+
+  const env = ev.envelope;
+  const parts = [
+    ["ML-KEM-768 ciphertext", env.kem_ct_bytes, env.kem_ct],
+    ["X25519 one-time public key", env.eph_pub_bytes, env.eph_pub],
+    ["AES-256-GCM nonce", env.iv_bytes, env.iv],
+    ["Encrypted payment (AES-256-GCM)", env.body_bytes, env.body],
+    ["Whole envelope", env.bytes, ""],
+  ];
+  document.getElementById("ev-envelope").replaceChildren(...parts.map(([name, size, excerpt]) => el("tr", {},
+    el("td", {}, name), el("td", { class: "num" }, size == null ? "—" : bytes(size)),
+    el("td", {}, el("span", { class: "hex" }, excerpt ? excerpt + "…" : "")))));
+  document.getElementById("ev-plaintext").replaceChildren(
+    "Amount, accounts or nonce readable in the envelope? ",
+    el("span", { class: "chip " + (env.plaintext_visible ? "no" : "yes") }, env.plaintext_visible ? "Yes" : "No"));
+  document.getElementById("evidence-body").hidden = false;
+}
+
+function clearEvidence() {
+  document.getElementById("evidence-intro").textContent = "Send a payment to see the real bytes it produces.";
+  document.getElementById("evidence-body").hidden = true;
+}
+
+// ---------------------------------------------------------------- tabs
+
+const TABS = [...document.querySelectorAll('[role="tab"]')];
+
+function selectTab(tab) {
+  for (const t of TABS) {
+    const on = t === tab;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+  }
+}
+
+TABS.forEach((tab, i) => {
+  tab.addEventListener("click", () => selectTab(tab));
+  tab.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    const next = TABS[(i + step + TABS.length) % TABS.length];
+    selectTab(next);
+    next.focus();
+  });
+});
 
 // ---------------------------------------------------------------- sizes and timings (measured by the server)
 
@@ -192,14 +287,14 @@ function renderMeasured(result) {
   const rows = algs.map((alg) => el("tr", {},
     el("td", {}, `${algName(alg)} signature (${kindOf(alg)})`),
     el("td", { class: "num" }, bytes(sizes.signatures[alg])),
-    el("td", { class: "num" }, alg in sign ? `${ms(sign[alg])} to sign` : (attack ? "made or copied by the attacker" : "—")),
-    el("td", { class: "num" }, alg in verify ? `${ms(verify[alg])} to verify` : "not verified: stopped earlier"),
+    el("td", {}, alg in sign ? `${ms(sign[alg])} to sign` : (attack ? "made or copied by the attacker" : "—")),
+    el("td", {}, alg in verify ? `${ms(verify[alg])} to verify` : "not verified: stopped earlier"),
   ));
   rows.push(el("tr", {},
     el("td", {}, "Encrypted envelope (the whole payment)"),
     el("td", { class: "num" }, bytes(sizes.envelope)),
-    el("td", { class: "num" }, "encrypt" in t ? `${ms(t.encrypt)} to encrypt` : (attack ? "made by the attacker" : "—")),
-    el("td", { class: "num" }, "decrypt" in t ? `${ms(t.decrypt)} to decrypt` : "—"),
+    el("td", {}, "encrypt" in t ? `${ms(t.encrypt)} to encrypt` : (attack ? "made by the attacker" : "—")),
+    el("td", {}, "decrypt" in t ? `${ms(t.decrypt)} to decrypt` : "—"),
   ));
   document.getElementById("measured-rows").replaceChildren(...rows);
 
@@ -239,8 +334,8 @@ function renderPolicy(view) {
     if (i > 0) children.push(el("span", { class: "plus", "aria-hidden": "true" }, "+"));
     for (const alg of group) {
       const pressed = view.valid && chosen[i] && chosen[i].id === alg.id;
-      const button = el("button", { class: "choice", type: "button", "aria-pressed": String(pressed) },
-        algName(alg.id), el("span", { class: "kind" }, alg.kind));
+      const button = el("button", { class: "choice", type: "button", "aria-pressed": String(pressed),
+        title: `${algName(alg.id)} (${alg.kind})`, "aria-label": `${algName(alg.id)}, ${alg.kind}` }, algName(alg.id));
       if (group.length === 1 && pressed) button.disabled = true; // nothing to swap to
       button.addEventListener("click", () => {
         const required = chosen.map((c, j) => (j === i ? alg.id : c && c.id));
@@ -277,37 +372,92 @@ async function swapPolicy(required) {
 }
 
 function render(result) {
+  lastResult = result;
   renderCase(result);
   renderVerdicts(result);
   renderSteps(result);
   renderMeasured(result);
+  renderEvidence(result);
 }
 
-function clearResults() {
-  document.getElementById("case").textContent = "Send a genuine payment to begin.";
+// ---------------------------------------------------------------- step-by-step replay
+// The real work takes a few milliseconds (see Size & time). After the server answers, the
+// page replays the gateway's steps slowly so the audience can follow them; the page says so.
+
+const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
+const STEP_MS = 260;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, REDUCED_MOTION.matches ? 0 : ms));
+let lastResult = null;
+
+function showChecking(caseName) {
+  const info = CASES[caseName];
+  document.getElementById("case").replaceChildren(
+    el("span", { class: "case-tag" + (caseName === "genuine" ? "" : " attack-case") }, info.title),
+    el("span", { class: "case-meta" }, "Sending to the bank…"),
+    el("span", { class: "case-text" }, info.text));
   for (const check of CHECKS) {
     const column = document.querySelector(`.column[data-check="${check}"]`);
     column.classList.remove("good", "bad");
     column.querySelector(".scope")?.remove();
-    column.querySelector(".verdict").textContent = "—";
+    const verdict = column.querySelector(".verdict");
+    verdict.textContent = "Checking…";
+    verdict.className = "verdict pending";
+    column.querySelector(".code").textContent = "";
+    column.querySelector(".explain").textContent = "";
+  }
+  document.getElementById("steps").replaceChildren(
+    el("li", { class: "empty checking" }, el("span", { class: "mark" }), "Waiting for the gateway…"));
+}
+
+async function replay(result) {
+  lastResult = result;
+  renderCase(result);
+  renderMeasured(result);
+  renderEvidence(result);
+  const items = stepItems(result);
+  document.getElementById("steps").replaceChildren(...items);
+  for (const item of items) {
+    item.classList.remove("pending");
+    item.classList.add("checking");
+    await pause(STEP_MS);
+    revealStep(item);
+  }
+  await pause(STEP_MS / 2);
+  renderVerdicts(result);
+}
+
+function clearResults() {
+  document.getElementById("case").replaceChildren(el("p", { class: "case-empty" }, "Send a genuine payment to begin."));
+  for (const check of CHECKS) {
+    const column = document.querySelector(`.column[data-check="${check}"]`);
+    column.classList.remove("good", "bad");
+    column.querySelector(".scope")?.remove();
+    column.querySelector(".verdict").textContent = "Awaiting payment";
     column.querySelector(".verdict").className = "verdict";
     column.querySelector(".code").textContent = "";
     column.querySelector(".explain").textContent = "";
   }
   document.getElementById("steps").replaceChildren(el("li", { class: "empty" }, "No payment checked yet."));
   clearMeasured();
+  clearEvidence();
 }
 
 // ---------------------------------------------------------------- actions
 
+let busy = false;
+
 async function run(action) {
+  if (busy) return; // one action at a time, including its replay
+  busy = true;
   showError("");
   document.body.classList.add("busy");
   try {
     await action();
   } catch (error) {
     showError(error.message);
+    if (lastResult) render(lastResult); else clearResults();
   } finally {
+    busy = false;
     document.body.classList.remove("busy");
     refreshRecords().catch((error) => showError(error.message));
     refreshPolicy().catch((error) => showError(error.message));
@@ -317,23 +467,26 @@ async function run(action) {
 document.getElementById("pay-form").addEventListener("submit", (event) => {
   event.preventDefault();
   run(async () => {
+    showChecking("genuine");
     const result = await api("POST", "/api/pay", {
       to: document.getElementById("to").value,
       amount: document.getElementById("amount").value,
     });
-    render(result);
     setAttacksEnabled(true);
+    await replay(result);
   });
 });
 
 document.querySelectorAll("[data-attack]").forEach((button) => {
   button.addEventListener("click", () => run(async () => {
-    render(await api("POST", `/api/attack/${button.dataset.attack}`));
+    showChecking(button.dataset.attack);
+    await replay(await api("POST", `/api/attack/${button.dataset.attack}`));
   }));
 });
 
 document.getElementById("reset").addEventListener("click", () => run(async () => {
   await api("POST", "/api/reset");
+  lastResult = null;
   clearResults();
   setAttacksEnabled(false);
   policyNote("Demo reset: default policy restored.", "done");

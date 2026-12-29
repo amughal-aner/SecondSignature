@@ -36,7 +36,7 @@ uv python install 3.13
 
 ## The demo in five steps
 
-Click **Reset demo** before you start. The page shows three banks side by side, each checking the same message:
+Click **Reset demo** before you start. The page is one screen: you click on the left, and the results appear on the right. Three banks sit side by side, each checking the same message:
 
 - **Conventional signature only** checks only the ECDSA signature.
 - **Hybrid, lenient check** verifies whichever signatures are present.
@@ -56,8 +56,11 @@ Also worth showing:
 
 - **Alter** changes the amount on the genuine payment. Every bank rejects it.
 - After step 5, **Replay** shows that a message signed under the old policy is now rejected (`MISSING_SIGNATURE:ml-dsa-87`).
-- **Measured for this message**, under the step list, shows each signature's size and the time each step took. The numbers are measured live on every payment, so they vary from run to run. An ML-DSA-65 signature is 3,309 bytes, about 32 times the size of a P-384 signature; ML-DSA-87 is 4,627 bytes.
-- **The bank's records** shows the ledger, which holds only accepted payments, and every rejection with its reason in plain words.
+- After each click the page replays the gateway's steps one at a time (about a quarter of a second each), then shows the verdicts, so the audience can follow along. The real work takes a few milliseconds; the page says the replay is slowed for viewing and that the real timings are in **Size & time**. Browsers set to reduce motion skip the replay.
+- The tabs under the step list hold the detail:
+  - **Live cryptography** (open by default) proves the cryptography is real, not a mock-up. It shows the exact text that was signed and its SHA-256. It shows each signature's real bytes in hex, with a fresh check against the bank's registered public key and that key's SHA-256 fingerprint. It shows the parts of the encrypted envelope, with a check that the amount, accounts and nonce cannot be read in it. It names the library and OpenSSL version that did the work. The bytes change on every click; on **Forge**, for example, the stolen-key ECDSA signature *verifies* and the copied ML-DSA signature *does not verify*.
+  - **Size & time** shows each signature's size and how long each step took, measured live on every payment, so the numbers vary from run to run. An ML-DSA-65 signature is 3,309 bytes, about 32 times the size of a P-384 signature; ML-DSA-87 is 4,627 bytes.
+  - **Bank records** shows the ledger, which holds only accepted payments, and every rejection with its reason in plain words.
 - To do step 5 by hand instead, edit `config/policy.json` to `{ "required": ["ecdsa-p384", "ml-dsa-87"] }` and send a payment. **Reset demo** puts the default policy back.
 
 ## How it works
@@ -101,6 +104,7 @@ app/
   customer.py         create, sign and encrypt a payment
   attacker.py         alter, forge, strip, replay
   gateway.py          the strict check (ours) and the two comparison checks
+  evidence.py         the real bytes shown in "Live cryptography" (display only, never decides or writes)
   store.py            SQLite: public keys, used nonces, ledger, rejections
   seed.py             creates the demo keys and registers the public keys
   static/             the page: index.html, app.js, style.css (no framework, no CDN)
@@ -121,7 +125,7 @@ In the demo, the customer app, attacker and gateway are modules in one Python se
 | `GET /api/ledger`, `GET /api/rejections` | The bank's records |
 | `POST /api/reset` | Clear the ledger, nonces, rejections and remembered payment; restore the default policy; keep the keys |
 
-`pay` and `attack` return the case, the transaction, the three verdicts, the gateway's steps, and the measured `sizes` and `timings_ms`.
+`pay` and `attack` return the case, the transaction, the three verdicts, the gateway's steps, the measured `sizes` and `timings_ms`, and the `evidence` shown in the Live cryptography tab.
 
 ## Tests
 

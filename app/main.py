@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictStr, field_validator
 
-from app import attacker, customer, gateway, seed, store
+from app import attacker, customer, evidence, gateway, seed, store
 from app.algorithms import DEFAULT_POLICY, REGISTRY, PolicyError, load_policy, write_policy
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -43,6 +43,15 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Quantum-Safe Banking demo", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def _always_fresh_page(request, call_next):
+    """The browser must recheck the page files on every load, so a changed page never shows stale."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 class PayRequest(BaseModel):
@@ -79,6 +88,8 @@ def _response(case: str, message: dict, envelope: bytes, result: gateway.Result,
         "sizes": {"signatures": {alg: len(sig) for alg, sig in message["sigs"].items()}, "envelope": len(envelope)},
         # Measured now by the customer app (sign, encrypt) and the gateway (decrypt, verify).
         "timings_ms": {**(customer_timings or {}), **result.timings_ms},
+        # Real bytes from this message, for the "Live cryptography" panel. Display only.
+        "evidence": evidence.describe(message, envelope),
     }
 
 

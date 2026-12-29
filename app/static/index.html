@@ -8,97 +8,141 @@
 </head>
 <body>
   <header class="top">
-    <div>
-      <h1>Quantum-Safe Banking</h1>
-      <p class="tagline">Two signatures on every payment. The bank insists on both.</p>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">QSB</span>
+      <div>
+        <h1>Quantum-Safe Banking</h1>
+        <p class="tagline">Two signatures on every payment. The bank insists on both.</p>
+      </div>
     </div>
-    <button id="reset" class="button ghost" type="button">Reset demo</button>
+    <div class="top-actions">
+      <span class="env">Demo environment · synthetic data</span>
+      <button id="reset" class="button ghost" type="button">Reset demo</button>
+    </div>
   </header>
 
-  <main>
-    <section class="panel" aria-labelledby="pay-title">
-      <h2 id="pay-title"><span class="badge">1</span> Send a genuine payment</h2>
-      <form id="pay-form" class="pay-form">
-        <label>From <input value="ACC-111 (customer)" disabled></label>
-        <label>To <input id="to" name="to" value="ACC-222" autocomplete="off" required></label>
-        <label>Amount (₹) <input id="amount" name="amount" value="50000.00" inputmode="decimal" autocomplete="off" required></label>
-        <button class="button primary" type="submit">Sign twice and send</button>
-      </form>
-      <p class="hint">The customer app signs with <span id="signs-with">every algorithm in the bank's policy</span>, then encrypts the payment to the bank.</p>
-      <div id="policy" class="policy">
-        <span class="policy-label">Bank policy</span>
-        <div id="policy-choices" class="policy-choices" role="group" aria-label="Required signature algorithms"></div>
-        <p id="policy-note" class="policy-note" aria-live="polite"></p>
-      </div>
-    </section>
-
-    <section class="panel attack-panel" aria-labelledby="attack-title">
-      <h2 id="attack-title"><span class="badge red">2</span> Attack it</h2>
-      <p class="attack-label" role="note">Simulated attack: the attacker was given the conventional private key.</p>
-      <div class="attacks">
-        <button class="button attack" data-attack="alter" type="button" disabled>
-          <strong>Alter</strong><span>Change the amount to ₹50 lakh</span></button>
-        <button class="button attack" data-attack="forge" type="button" disabled>
-          <strong>Forge</strong><span>₹50 lakh to the attacker, stolen key</span></button>
-        <button class="button attack" data-attack="strip" type="button" disabled>
-          <strong>Strip a signature</strong><span>Forge, then remove the post-quantum signature</span></button>
-        <button class="button attack" data-attack="replay" type="button" disabled>
-          <strong>Replay</strong><span>Send the genuine payment again</span></button>
-      </div>
-    </section>
-
-    <section class="panel" aria-labelledby="result-title" aria-live="polite">
-      <h2 id="result-title"><span class="badge">3</span> What each bank decides</h2>
-      <div id="case" class="case">Send a genuine payment to begin.</div>
-      <div class="columns">
-        <article class="column" data-check="conventional">
-          <h3>Conventional signature only</h3>
-          <p class="sub">Checks only the conventional signature</p>
-          <div class="verdict">—</div><p class="code"></p><p class="explain"></p>
-        </article>
-        <article class="column" data-check="lenient">
-          <h3>Hybrid, lenient check</h3>
-          <p class="sub">Checks whichever signatures are present</p>
-          <div class="verdict">—</div><p class="code"></p><p class="explain"></p>
-        </article>
-        <article class="column ours" data-check="strict">
-          <h3>Hybrid, strict check (ours)</h3>
-          <p class="sub">Requires every signature in the bank's policy</p>
-          <div class="verdict">—</div><p class="code"></p><p class="explain"></p>
-        </article>
-      </div>
-    </section>
-
-    <section class="panel" aria-labelledby="steps-title">
-      <h2 id="steps-title"><span class="badge">4</span> Inside our gateway (strict check)</h2>
-      <ol id="steps" class="steps"><li class="empty">No payment checked yet.</li></ol>
-      <div id="measured" class="measured">
-        <h3>Measured for this message</h3>
-        <table>
-          <thead><tr><th>Item</th><th>Size</th><th>Customer app</th><th>Bank gateway (strict check)</th></tr></thead>
-          <tbody id="measured-rows"><tr><td class="empty" colspan="4">Send a payment to measure it.</td></tr></tbody>
-        </table>
-        <p id="measured-summary" class="measured-summary"></p>
-        <p class="hint">Measured once, live, on this computer. Timings change from run to run.</p>
-      </div>
-    </section>
-
-    <section class="panel records" aria-labelledby="records-title">
-      <h2 id="records-title"><span class="badge">5</span> The bank's records</h2>
-      <div class="tables">
-        <div>
-          <h3>Ledger: accepted payments</h3>
-          <table><thead><tr><th>#</th><th>Transaction</th><th>From → To</th><th>Amount</th><th>Time</th></tr></thead>
-            <tbody id="ledger"></tbody></table>
+  <main class="dashboard">
+    <!-- Left: what the presenter clicks -->
+    <aside id="controls" class="controls">
+      <section class="panel" aria-labelledby="pay-title">
+        <h2 id="pay-title"><span class="badge">1</span> Send a genuine payment</h2>
+        <form id="pay-form" class="pay-form">
+          <label class="wide">From <input value="ACC-111" title="ACC-111, the customer" disabled></label>
+          <label>To <input id="to" name="to" value="ACC-222" autocomplete="off" required></label>
+          <label>Amount (₹) <input id="amount" name="amount" value="50000.00" inputmode="decimal" autocomplete="off" required></label>
+          <button class="button primary wide" type="submit">Sign twice and send</button>
+        </form>
+        <p class="hint">The customer app signs with <span id="signs-with">every algorithm in the bank's policy</span>, then encrypts the payment to the bank.</p>
+        <div id="policy" class="policy">
+          <span class="policy-label">Bank policy</span>
+          <div id="policy-choices" class="policy-choices" role="group" aria-label="Required signature algorithms"></div>
+          <p id="policy-note" class="policy-note" aria-live="polite"></p>
         </div>
-        <div>
-          <h3>Rejections</h3>
-          <table><thead><tr><th>#</th><th>Transaction</th><th>Reason</th><th>Time</th></tr></thead>
-            <tbody id="rejections"></tbody></table>
+      </section>
+
+      <section class="panel attack-panel" aria-labelledby="attack-title">
+        <h2 id="attack-title"><span class="badge red">2</span> Attack it</h2>
+        <p class="attack-label" role="note">Simulated attack: the attacker was given the conventional private key.</p>
+        <div class="attacks">
+          <button class="button attack" data-attack="alter" type="button" disabled>
+            <strong>Alter</strong><span>Change the amount to ₹50 lakh</span></button>
+          <button class="button attack" data-attack="forge" type="button" disabled>
+            <strong>Forge</strong><span>₹50 lakh to the attacker, stolen key</span></button>
+          <button class="button attack" data-attack="strip" type="button" disabled>
+            <strong>Strip a signature</strong><span>Forge, then remove the post-quantum signature</span></button>
+          <button class="button attack" data-attack="replay" type="button" disabled>
+            <strong>Replay</strong><span>Send the genuine payment again</span></button>
         </div>
-      </div>
+      </section>
+      <p id="error" class="error" role="alert" hidden></p>
+    </aside>
+
+    <!-- Right: what the audience watches -->
+    <section id="results" class="results">
+      <section class="panel" aria-labelledby="result-title" aria-live="polite">
+        <h2 id="result-title"><span class="badge">3</span> What each bank decides</h2>
+        <div id="case" class="case"><p class="case-empty">Send a genuine payment to begin.</p></div>
+        <div class="columns">
+          <article class="column" data-check="conventional">
+            <header class="column-head"><h3>Conventional signature only</h3>
+              <p class="sub">Checks only the conventional signature</p></header>
+            <div class="verdict">Awaiting payment</div><p class="code"></p><p class="explain"></p>
+          </article>
+          <article class="column" data-check="lenient">
+            <header class="column-head"><h3>Hybrid, lenient check</h3>
+              <p class="sub">Checks whichever signatures are present</p></header>
+            <div class="verdict">Awaiting payment</div><p class="code"></p><p class="explain"></p>
+          </article>
+          <article class="column ours" data-check="strict">
+            <header class="column-head"><h3>Hybrid, strict check (ours)</h3>
+              <p class="sub">Requires every signature in the bank's policy</p></header>
+            <div class="verdict">Awaiting payment</div><p class="code"></p><p class="explain"></p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="steps-title">
+        <h2 id="steps-title"><span class="badge">4</span> Inside our gateway (strict check)
+          <span class="replay-note">Replayed slowly for viewing. Real timings are in Size &amp; time.</span></h2>
+        <ol id="steps" class="steps"><li class="empty">No payment checked yet.</li></ol>
+      </section>
+
+      <section class="panel tabs-panel" aria-label="Details">
+        <div class="tabs" role="tablist" aria-label="Details">
+          <button class="tab" role="tab" id="tab-evidence" aria-controls="evidence" aria-selected="true" type="button">Live cryptography</button>
+          <button class="tab" role="tab" id="tab-measured" aria-controls="measured" aria-selected="false" tabindex="-1" type="button">Size &amp; time</button>
+          <button class="tab" role="tab" id="tab-records" aria-controls="records" aria-selected="false" tabindex="-1" type="button">Bank records <span id="records-count" class="count"></span></button>
+        </div>
+
+        <div id="evidence" class="tabpanel evidence" role="tabpanel" aria-labelledby="tab-evidence">
+          <p id="evidence-intro" class="evidence-intro">Send a payment to see the real bytes it produces.</p>
+          <div id="evidence-body" class="evidence-grid" hidden>
+            <div>
+              <h3>What was signed</h3>
+              <pre id="ev-signed" class="signed"></pre>
+              <p class="digest">SHA-256 of these bytes: <code id="ev-digest"></code></p>
+              <h3>The signatures, checked against the bank's registered keys</h3>
+              <table>
+                <thead><tr><th>Algorithm</th><th class="num">Size</th><th>Signature (hex)</th><th>Registered public key</th><th>Check</th></tr></thead>
+                <tbody id="ev-sigs"></tbody>
+              </table>
+            </div>
+            <div>
+              <h3>What travels to the bank (encrypted)</h3>
+              <table>
+                <thead><tr><th>Part</th><th class="num">Size</th><th>First bytes (base64)</th></tr></thead>
+                <tbody id="ev-envelope"></tbody>
+              </table>
+              <p id="ev-plaintext" class="plaintext-check"></p>
+            </div>
+          </div>
+        </div>
+
+        <div id="measured" class="tabpanel measured" role="tabpanel" aria-labelledby="tab-measured" hidden>
+          <table>
+            <thead><tr><th>Item</th><th class="num">Size</th><th>Customer app</th><th>Bank gateway (strict check)</th></tr></thead>
+            <tbody id="measured-rows"><tr><td class="empty" colspan="4">Send a payment to measure it.</td></tr></tbody>
+          </table>
+          <p id="measured-summary" class="measured-summary"></p>
+          <p class="hint">Measured once, live, on this computer. Timings change from run to run.</p>
+        </div>
+
+        <div id="records" class="tabpanel records" role="tabpanel" aria-labelledby="tab-records" hidden>
+          <div class="tables">
+            <div>
+              <h3>Ledger: accepted payments</h3>
+              <table><thead><tr><th>#</th><th>Transaction</th><th>From → To</th><th class="num">Amount</th><th>Time</th></tr></thead>
+                <tbody id="ledger"></tbody></table>
+            </div>
+            <div>
+              <h3>Rejections</h3>
+              <table><thead><tr><th>#</th><th>Transaction</th><th>Reason</th><th>Time</th></tr></thead>
+                <tbody id="rejections"></tbody></table>
+            </div>
+          </div>
+        </div>
+      </section>
     </section>
-    <p id="error" class="error" role="alert" hidden></p>
   </main>
   <script src="/static/app.js"></script>
 </body>

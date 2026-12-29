@@ -98,7 +98,7 @@ def test_pay_returns_the_section_11_shape(client):
     r = pay(client)
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"case", "txn", "verdicts", "steps", "sizes", "timings_ms"}
+    assert set(body) == {"case", "txn", "verdicts", "steps", "sizes", "timings_ms", "evidence"}
     assert body["case"] == "genuine"
     assert (body["txn"]["from"], body["txn"]["to"], body["txn"]["amount"]) == ("ACC-111", "ACC-222", "50000.00")
     assert outcome(body) == TABLE["genuine"]
@@ -286,3 +286,39 @@ def test_page_has_the_policy_switch_and_the_measurements_panel(client):
     assert 'id="policy"' in html and 'id="measured"' in html
     assert html.index('id="policy"') < html.index('data-attack')  # in the payment panel, above the attacks
     assert html.index('id="steps"') < html.index('id="measured"') < html.index('id="ledger"')
+
+
+# ---------------------------------------------------------------- live cryptography evidence and caching
+
+def test_pay_and_attacks_carry_the_live_evidence(client):
+    ev = pay(client).json()["evidence"]
+    assert [s["verifies"] for s in ev["signatures"]] == [True, True]
+    assert ev["envelope"]["plaintext_visible"] is False and ev["library"]["openssl"]
+    forge = client.post("/api/attack/forge").json()["evidence"]
+    assert {s["alg"]: s["verifies"] for s in forge["signatures"]} == {"ecdsa-p384": True, "ml-dsa-65": False}
+    assert '"to":"ACC-999"' in forge["signed_text"]
+
+
+def test_two_payments_show_different_bytes(client):
+    a, b = pay(client).json()["evidence"], pay(client).json()["evidence"]
+    assert a["signatures"][1]["head"] != b["signatures"][1]["head"]
+    assert a["envelope"]["body"] != b["envelope"]["body"]
+
+
+@pytest.mark.parametrize("path", ["/", "/static/app.js", "/static/style.css"])
+def test_page_files_are_never_served_stale(client, path):
+    assert client.get(path).headers["cache-control"] == "no-cache"
+
+
+def test_page_has_the_dashboard_and_evidence_tabs(client):
+    html = client.get("/").text
+    for marker in ('id="controls"', 'id="results"', 'id="evidence"', 'role="tablist"'):
+        assert marker in html
+    assert html.index('id="steps"') < html.index('id="evidence"') < html.index('id="measured"')
+
+
+def test_the_slowed_replay_is_labelled_and_respects_reduced_motion(client):
+    html = client.get("/").text
+    assert "Replayed slowly for viewing. Real timings are in Size &amp; time." in html
+    js = client.get("/static/app.js").text
+    assert "prefers-reduced-motion" in js
