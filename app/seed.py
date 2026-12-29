@@ -14,16 +14,8 @@ from cryptography.hazmat.primitives import serialization
 
 from app import channel, store
 from app.algorithms import REGISTRY
-
-CUSTOMER = "ACC-111"
-
-
-def bank_dir() -> Path:
-    return store.data_dir() / "bank"
-
-
-def customer_key_path(account: str, alg: str) -> Path:
-    return store.data_dir() / "customer" / account / f"{alg}.pem"
+from app.channel import bank_dir
+from app.customer import CUSTOMER, customer_key_path
 
 
 def _to_pem(private_key) -> bytes:
