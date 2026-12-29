@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +57,55 @@ def get_public_key(account: str, alg: str) -> bytes | None:
             "SELECT key FROM public_keys WHERE account = ? AND alg = ?", (account, alg)
         ).fetchone()
     return bytes(row[0]) if row else None
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def record_acceptance(account: str, nonce: str, txn_id: str, body: str) -> bool:
+    """Insert the nonce and the ledger row in one transaction (section 3, rule 5).
+
+    Returns False if the nonce was already used: the primary key catches the
+    duplicate, so simultaneous replays cannot both get through. Any other
+    database error propagates, and the gateway rejects (fails closed).
+    """
+    with _closing(connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("INSERT INTO used_nonces(account, nonce) VALUES (?, ?)", (account, nonce))
+            conn.execute(
+                "INSERT INTO ledger(txn_id, body, accepted_at) VALUES (?, ?, ?)", (txn_id, body, _now())
+            )
+        except sqlite3.IntegrityError:
+            conn.execute("ROLLBACK")
+            return False
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+        return True
+
+
+def log_rejection(txn_id: str | None, reason: str) -> None:
+    with _closing(connect()) as conn:
+        conn.execute(
+            "INSERT INTO rejections(txn_id, reason, received_at) VALUES (?, ?, ?)", (txn_id, reason, _now())
+        )
+
+
+def list_ledger() -> list[dict]:
+    return _rows("SELECT id, txn_id, body, accepted_at FROM ledger ORDER BY id")
+
+
+def list_rejections() -> list[dict]:
+    return _rows("SELECT id, txn_id, reason, received_at FROM rejections ORDER BY id")
+
+
+def _rows(sql: str) -> list[dict]:
+    with _closing(connect()) as conn:
+        conn.row_factory = sqlite3.Row
+        return [dict(r) for r in conn.execute(sql).fetchall()]
 
 
 class _closing:

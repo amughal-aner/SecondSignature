@@ -25,3 +25,11 @@ def seeded(isolated):
     from app.seed import seed
 
     return seed()
+
+
+@pytest.fixture
+def genuine(seeded):
+    """A genuine ₹50,000 payment from ACC-111 to ACC-222, signed and sealed but not yet submitted."""
+    from app.customer import pay
+
+    return pay("ACC-222", "50000.00")
