@@ -1,0 +1,13 @@
+data/
+*.pem
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Documents and supporting documentation: never in git
+*.pdf
+*.md
+*.docx
+*.doc
+*.pptx
+*.xlsx
