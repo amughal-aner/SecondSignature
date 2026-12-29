@@ -11,3 +11,6 @@ __pycache__/
 *.doc
 *.pptx
 *.xlsx
+
+# Exception (agreed 2026-12-29): the README ships with the code
+!/README.md

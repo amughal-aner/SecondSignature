@@ -1,0 +1,2 @@
+# The policy file is rewritten by the demo (reset, swap) with LF endings; keep every checkout identical.
+config/policy.json text eol=lf
