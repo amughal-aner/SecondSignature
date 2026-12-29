@@ -94,6 +94,15 @@ def log_rejection(txn_id: str | None, reason: str) -> None:
         )
 
 
+def clear_records() -> None:
+    """Reset: empty the ledger, nonces and rejections in one transaction. Keys are kept."""
+    with _closing(connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for table in ("ledger", "used_nonces", "rejections"):
+            conn.execute(f"DELETE FROM {table}")
+        conn.execute("COMMIT")
+
+
 def list_ledger() -> list[dict]:
     return _rows("SELECT id, txn_id, body, accepted_at FROM ledger ORDER BY id")
 

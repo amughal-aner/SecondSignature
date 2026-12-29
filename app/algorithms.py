@@ -6,6 +6,7 @@ else refers to algorithms by ID and calls the four functions here.
 
 import json
 import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -117,6 +118,26 @@ def validate_policy(policy: Any) -> list[str]:
     if kinds != sorted([CONVENTIONAL, POST_QUANTUM]):
         raise PolicyError("need exactly one conventional and one post-quantum ID")
     return sorted(required, key=lambda a: REGISTRY[a].kind != CONVENTIONAL)
+
+
+def write_policy(policy: Any) -> list[str]:
+    """Validate, then replace the policy file atomically (temp file + os.replace).
+
+    An invalid policy raises PolicyError and leaves the file untouched, and a
+    reader never sees a half-written file.
+    """
+    required = validate_policy(policy)
+    path = policy_path()
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            # Same layout as the committed config/policy.json, so a reset leaves git clean.
+            f.write('{ "required": ' + json.dumps(required) + " }\n")
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    return required
 
 
 def load_policy() -> list[str]:

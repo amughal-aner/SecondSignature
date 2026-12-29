@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quantum-Safe Banking demo</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Quantum-Safe Banking</h1>
+      <p class="tagline">Two signatures on every payment. The bank insists on both.</p>
+    </div>
+    <button id="reset" class="button ghost" type="button">Reset demo</button>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="pay-title">
+      <h2 id="pay-title"><span class="badge">1</span> Send a genuine payment</h2>
+      <form id="pay-form" class="pay-form">
+        <label>From <input value="ACC-111 (customer)" disabled></label>
+        <label>To <input id="to" name="to" value="ACC-222" autocomplete="off" required></label>
+        <label>Amount (₹) <input id="amount" name="amount" value="50000.00" inputmode="decimal" autocomplete="off" required></label>
+        <button class="button primary" type="submit">Sign twice and send</button>
+      </form>
+      <p class="hint">The customer app signs with ECDSA P-384 and ML-DSA, then encrypts the payment to the bank.</p>
+    </section>
+
+    <section class="panel attack-panel" aria-labelledby="attack-title">
+      <h2 id="attack-title"><span class="badge red">2</span> Attack it</h2>
+      <p class="attack-label" role="note">Simulated attack: the attacker was given the conventional private key.</p>
+      <div class="attacks">
+        <button class="button attack" data-attack="alter" type="button" disabled>
+          <strong>Alter</strong><span>Change the amount to ₹50 lakh</span></button>
+        <button class="button attack" data-attack="forge" type="button" disabled>
+          <strong>Forge</strong><span>₹50 lakh to the attacker, stolen key</span></button>
+        <button class="button attack" data-attack="strip" type="button" disabled>
+          <strong>Strip a signature</strong><span>Forge, then remove the post-quantum signature</span></button>
+        <button class="button attack" data-attack="replay" type="button" disabled>
+          <strong>Replay</strong><span>Send the genuine payment again</span></button>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="result-title" aria-live="polite">
+      <h2 id="result-title"><span class="badge">3</span> What each bank decides</h2>
+      <div id="case" class="case">Send a genuine payment to begin.</div>
+      <div class="columns">
+        <article class="column" data-check="conventional">
+          <h3>Conventional signature only</h3>
+          <p class="sub">Checks only the conventional signature</p>
+          <div class="verdict">—</div><p class="code"></p><p class="explain"></p>
+        </article>
+        <article class="column" data-check="lenient">
+          <h3>Hybrid, lenient check</h3>
+          <p class="sub">Checks whichever signatures are present</p>
+          <div class="verdict">—</div><p class="code"></p><p class="explain"></p>
+        </article>
+        <article class="column ours" data-check="strict">
+          <h3>Hybrid, strict check (ours)</h3>
+          <p class="sub">Requires every signature in the bank's policy</p>
+          <div class="verdict">—</div><p class="code"></p><p class="explain"></p>
+        </article>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="steps-title">
+      <h2 id="steps-title"><span class="badge">4</span> Inside our gateway (strict check)</h2>
+      <ol id="steps" class="steps"><li class="empty">No payment checked yet.</li></ol>
+    </section>
+
+    <section class="panel records" aria-labelledby="records-title">
+      <h2 id="records-title"><span class="badge">5</span> The bank's records</h2>
+      <div class="tables">
+        <div>
+          <h3>Ledger: accepted payments</h3>
+          <table><thead><tr><th>#</th><th>Transaction</th><th>From → To</th><th>Amount</th><th>Time</th></tr></thead>
+            <tbody id="ledger"></tbody></table>
+        </div>
+        <div>
+          <h3>Rejections</h3>
+          <table><thead><tr><th>#</th><th>Transaction</th><th>Reason</th><th>Time</th></tr></thead>
+            <tbody id="rejections"></tbody></table>
+        </div>
+      </div>
+    </section>
+    <p id="error" class="error" role="alert" hidden></p>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -6,16 +6,8 @@ from app import attacker, gateway, store
 from app.algorithms import REGISTRY
 from app.channel import open_envelope
 from app.messages import parse_message
-from helpers import count, outcome
+from helpers import TABLE, count, outcome
 
-ACCEPT = "ACCEPT"
-TABLE = {  # case: (conventional, lenient, strict)
-    "genuine": (ACCEPT, ACCEPT, ACCEPT),
-    "alter": ("BAD_SIGNATURE:ecdsa-p384", "BAD_SIGNATURE:ecdsa-p384", "BAD_SIGNATURE:ecdsa-p384"),
-    "forge": (ACCEPT, "BAD_SIGNATURE:ml-dsa-65", "BAD_SIGNATURE:ml-dsa-65"),
-    "strip": (ACCEPT, ACCEPT, "MISSING_SIGNATURE:ml-dsa-65"),
-    "replay": (ACCEPT, ACCEPT, "REPLAY"),
-}
 
 
 def build(case, message, envelope) -> bytes:

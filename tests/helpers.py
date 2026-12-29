@@ -7,6 +7,15 @@ from app import store
 
 CHECKS = ("conventional", "lenient", "strict")
 
+ACCEPT = "ACCEPT"
+TABLE = {  # case: (conventional, lenient, strict)
+    "genuine": (ACCEPT, ACCEPT, ACCEPT),
+    "alter": ("BAD_SIGNATURE:ecdsa-p384", "BAD_SIGNATURE:ecdsa-p384", "BAD_SIGNATURE:ecdsa-p384"),
+    "forge": (ACCEPT, "BAD_SIGNATURE:ml-dsa-65", "BAD_SIGNATURE:ml-dsa-65"),
+    "strip": (ACCEPT, ACCEPT, "MISSING_SIGNATURE:ml-dsa-65"),
+    "replay": (ACCEPT, ACCEPT, "REPLAY"),
+}
+
 
 def outcome(result) -> tuple:
     """('ACCEPT' or the reason) for the conventional, lenient and strict checks, in that order."""
